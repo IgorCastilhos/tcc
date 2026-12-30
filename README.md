@@ -1,151 +1,166 @@
-# CVM Signals — Pipeline RAG de Extração de Sinais Financeiros
+<a href="README.md"><img src="docs/flags/us.svg" alt="" height="24"> English</a>
+&nbsp;&nbsp;
+<a href="README.pt-BR.md"><img src="docs/flags/br.svg" alt="" height="24"> Português</a>
 
-Artefato do TCC (Unisinos, 2026): pipeline de Retrieval-Augmented Generation
-que extrai **sentimento, risco e eventos corporativos** de documentos
-regulatórios da CVM (DFP, ITR, Fatos Relevantes) e compara três LLMs —
-Claude Sonnet, GPT-4o e Gemma (local) — sob o mesmo contexto e os mesmos
-prompts. O artefato foi avaliado com usuários quanto à facilidade de uso e
-à utilidade percebidas, com base no TAM.
+# CVM Signals — RAG Pipeline for Financial Signal Extraction
 
-- Site do estudo: https://pipeline-sinais-financeiros.vercel.app
-- Conjunto de dados (sinais dos três modelos, respostas anonimizadas e código
-  de análise): https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm
+Software artifact of a bachelor's thesis (Unisinos, Brazil, 2026): a
+Retrieval-Augmented Generation pipeline that extracts **sentiment, risk and
+corporate events** from regulatory filings published by the CVM, the Brazilian
+Securities and Exchange Commission, and compares three LLMs (Claude Sonnet,
+GPT-4o and Gemma, the last one running locally) on the same context and the
+same prompts. The filings are DFP (annual financial statements), ITR
+(quarterly reports) and *Fatos Relevantes* (material-fact notices). The
+artifact was evaluated with users for perceived ease of use and perceived
+usefulness, based on the Technology Acceptance Model (TAM).
 
-## Mapa monografia → código
+- Study website: https://pipeline-sinais-financeiros.vercel.app
+- Dataset (signals from the three models, anonymized responses and analysis
+  code): https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm
 
-| Monografia | Implementação |
+The thesis and the study interface are in Portuguese. This README keeps
+interface labels, API and table names and classification values as they are in
+the code, with a translation where it helps.
+
+## Thesis → code map
+
+Section, table and chart numbers are those of the thesis. A *Quadro* is a
+text table, which the thesis numbers separately from its data tables.
+
+| Thesis | Implementation |
 |---|---|
-| §4.2 Arquitetura (6 bounded contexts, tópicos Kafka) | módulos `ingestion`, `indexing`, `retrieval`, `signal-extraction`, `market-data`, `evaluation`; `shared-kernel/Topics.java` |
-| §4.3 Modelo de dados (Figura 2, vector(1024), JSONB, HNSW, Flyway) | `app/src/main/resources/db/migration/V1__schema.sql` |
-| §4.4 Tecnologias (Spring AI, Tika, BGE-M3, pgvector, Kafka, Docker) | `AiConfig`, `TikaDocumentParser`, `docker-compose.yml` |
-| §5.1 Implementação do pipeline (Quadro 4, parâmetros de execução) | `application.yml`, `.env.example` |
-| §5.2 Corpus e execução da extração | `make coletar`; `make web-snapshot` → `web/public/data/panel.json` |
-| §5.3 Interface do estudo | `web/` (React), publicada na Vercel |
-| §5.4 Avaliação de usabilidade (TAM, Quadros 5 e 6) | aba Questionário, `web/src/components/GoogleForm.tsx` (Google Forms) |
-| Cap. 6 Resultados e Apêndice B (Tabelas 2–7, Gráficos 1–4) | código de análise no [conjunto de dados do Hugging Face](https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm) |
-| Cap. 8 Trabalhos futuros (RAGAS) | `ragas/` e `/api/evaluation/ragas-dataset` — rotina pronta, não executada no estudo |
+| §4.2 Architecture (6 bounded contexts, Kafka topics) | modules `ingestion`, `indexing`, `retrieval`, `signal-extraction`, `market-data`, `evaluation`; `shared-kernel/Topics.java` |
+| §4.3 Data model (Figure 2, vector(1024), JSONB, HNSW, Flyway) | `app/src/main/resources/db/migration/V1__schema.sql` |
+| §4.4 Technologies (Spring AI, Tika, BGE-M3, pgvector, Kafka, Docker) | `AiConfig`, `TikaDocumentParser`, `docker-compose.yml` |
+| §5.1 Pipeline implementation (Quadro 4, run parameters) | `application.yml`, `.env.example` |
+| §5.2 Corpus and extraction run | `make coletar`; `make web-snapshot` → `web/public/data/panel.json` |
+| §5.3 Study interface | `web/` (React), published on Vercel |
+| §5.4 Usability evaluation (TAM, Quadros 5 and 6) | *Questionário* tab, `web/src/components/GoogleForm.tsx` (Google Forms) |
+| Ch. 6 Results and Appendix B (Tables 2–7, Charts 1–4) | analysis code in the [Hugging Face dataset](https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm) |
+| Ch. 8 Future work (RAGAS) | `ragas/` and `/api/evaluation/ragas-dataset`; the routine is ready but was not run in the study |
 
-Decisões registradas em `docs/adr/`.
+Architecture decisions are recorded in `docs/adr/` (in Portuguese).
 
-## Pré-requisitos
-Docker + Docker Compose, JDK 21, Maven 3.9+, Node 20+ (interface React) e
-Ollama instalado no host (recomendado no macOS, pelo suporte Metal).
+## Prerequisites
+Docker + Docker Compose, JDK 21, Maven 3.9+, Node 20+ (React interface) and
+Ollama installed on the host (recommended on macOS, for Metal support).
 
 ---
 
-# Subindo a aplicação — passo a passo
+# Running the application, step by step
 
-O caminho abaixo é o que foi executado e validado em **macOS Apple Silicon**
-(Docker 29.7, Corretto 21.0.11, Maven 3.9.11). A infraestrutura roda em
-contêiner, e a aplicação Spring roda **no host** para aproveitar o Ollama
-nativo com Metal. Em Linux, veja a variação no passo 3.
+The path below is the one that was run and validated on **macOS Apple
+Silicon** (Docker 29.7, Corretto 21.0.11, Maven 3.9.11). The infrastructure
+runs in containers, and the Spring application runs **on the host** to take
+advantage of native Ollama with Metal. On Linux, see the variation in step 3.
 
-## Passo 0 — Conferir o ambiente
+## Step 0 — Check the environment
 
-Antes de subir qualquer coisa, confirme que as quatro dependências existem.
-Cada comando deve responder sem erro:
+Before starting anything, confirm that the dependencies below are in place.
+Each command should return without an error:
 
 ```bash
-docker info --format '{{.ServerVersion}}'   # daemon do Docker no ar
-java -version                               # precisa ser 21
+docker info --format '{{.ServerVersion}}'   # Docker daemon is running
+java -version                               # must be 21
 mvn -v                                      # 3.9+
-node -v                                     # 20+ (build da interface React)
-curl -s http://localhost:11434/api/tags     # Ollama respondendo no host
+node -v                                     # 20+ (React interface build)
+curl -s http://localhost:11434/api/tags     # Ollama responding on the host
 ```
 
-Se o Ollama não responder, abra o app do Ollama (macOS) ou `ollama serve`.
+If Ollama does not respond, open the Ollama app (macOS) or run `ollama serve`.
 
-## Passo 1 — Configurar o `.env`
+## Step 1 — Configure `.env`
 
 ```bash
 cp .env.example .env
 ```
 
-Preencha as três credenciais obrigatórias — sem elas os braços de fronteira
-não extraem sinal e a sincronização de cotações falha:
+Fill in the three required credentials. Without them the frontier arms of the
+experiment (Claude and GPT-4o) extract no signals and the quote sync fails:
 
-| Variável | Onde obter |
+| Variable | Where to get it |
 |---|---|
 | `ANTHROPIC_API_KEY` | console.anthropic.com |
 | `OPENAI_API_KEY` | platform.openai.com |
-| `BRAPI_TOKEN` | https://brapi.dev/dashboard (plano gratuito exige token) |
+| `BRAPI_TOKEN` | https://brapi.dev/dashboard (the free plan requires a token) |
 
-O `Makefile` faz `-include .env` e exporta essas variáveis para a aplicação,
-então **rodar via `make` é o que garante que as chaves chegam ao processo**.
-Subir com `mvn spring-boot:run` direto, fora do `make`, sobe uma aplicação
-sem chaves. Para conferir depois que a app estiver de pé:
+The `Makefile` does `-include .env` and exports these variables to the
+application, so **running through `make` is what guarantees the keys reach the
+process**. Starting it with `mvn spring-boot:run` directly, outside `make`,
+brings up an application without keys. To check once the app is running:
 
 ```bash
 ps eww $(lsof -ti tcp:8080) | tr ' ' '\n' | grep -E '^(ANTHROPIC|OPENAI|BRAPI)'
 ```
 
-## Passo 2 — Baixar os modelos no Ollama
+## Step 2 — Download the models in Ollama
 
 ```bash
 make models        # ollama pull bge-m3 + Gemma
 ```
 
-Confira que os dois modelos que o pipeline usa aparecem na lista — `bge-m3`
-(embeddings, 1024 dims) e o modelo de chat do braço local:
+Check that the two models the pipeline uses appear in the list: `bge-m3`
+(embeddings, 1024 dimensions) and the chat model of the local arm:
 
 ```bash
 curl -s http://localhost:11434/api/tags | python3 -c \
   "import sys,json;[print(' -',m['name']) for m in json.load(sys.stdin)['models']]"
 ```
 
-Se `gemma4:e4b` não existir no seu registry, ajuste `OLLAMA_CHAT_MODEL` no
-`.env` (ex.: `gemma3n:e4b`).
+If `gemma4:e4b` does not exist in your registry, change `OLLAMA_CHAT_MODEL` in
+`.env` (e.g. `gemma3n:e4b`).
 
-## Passo 3 — Subir a infraestrutura
+## Step 3 — Start the infrastructure
 
-**No macOS** o Docker não expõe a GPU, e a imagem do TEI (reranker) é
-CPU-bound e específica por arquitetura. Por isso a infra sobe **sem** o TEI,
-que vem no passo 4 em modo nativo:
+**On macOS**, Docker does not expose the GPU, and the image of TEI (the
+reranker) is CPU-bound and architecture-specific. For that reason the
+infrastructure starts **without** TEI, which comes in step 4 in native mode:
 
 ```bash
 make infra-no-tei      # Postgres+pgvector, Kafka, Prometheus, Grafana
 ```
 
-**No Linux**, suba tudo junto — inclusive o TEI em contêiner — e pule o
-passo 4:
+**On Linux**, start everything together, including TEI in a container, and
+skip step 4:
 
 ```bash
-make infra             # idem + tei-reranker (porta 8081)
-# ou 'make infra-linux' para incluir também o Ollama containerizado
+make infra             # same + tei-reranker (port 8081)
+# or 'make infra-linux' to include the containerized Ollama as well
 ```
 
-Espere o Postgres ficar `healthy` antes de seguir:
+Wait for Postgres to become `healthy` before moving on:
 
 ```bash
 docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 ```
 
-Esperado: `cvm-postgres` (healthy), `cvm-kafka`, `cvm-prometheus`,
+Expected: `cvm-postgres` (healthy), `cvm-kafka`, `cvm-prometheus`,
 `cvm-grafana`.
 
-## Passo 4 — Subir o reranker TEI nativo (só macOS)
+## Step 4 — Start the native TEI reranker (macOS only)
 
-O reranker cross-encoder BGE-reranker-v2-m3 é obrigatório para
-`/api/retrieval/search`: o `TeiRerankAdapter` **não tem fallback**, então
-sem ele a busca falha. Instale uma vez e deixe rodando em um terminal
-separado:
+The BGE-reranker-v2-m3 cross-encoder is mandatory for
+`/api/retrieval/search`: `TeiRerankAdapter` **has no fallback**, so the search
+fails without it. Install it once and leave it running in a separate terminal:
 
 ```bash
-brew install text-embeddings-inference     # uma única vez
-make tei-native                            # ocupa o terminal, porta 8081
+brew install text-embeddings-inference     # only once
+make tei-native                            # takes over the terminal, port 8081
 ```
 
-Ou, em segundo plano:
+Or in the background:
 
 ```bash
 nohup text-embeddings-router --model-id BAAI/bge-reranker-v2-m3 \
   --port 8081 > /tmp/tei.log 2>&1 &
 ```
 
-O carregamento leva alguns segundos (baixa o modelo na primeira vez e faz
-warm-up na GPU). O log deve mostrar `Starting Bert model on Metal(...)`.
-Valide com um teste de sanidade — o trecho relevante precisa pontuar muito
-acima do irrelevante:
+Loading takes a few seconds (it downloads the model the first time and warms
+up on the GPU). The log should show `Starting Bert model on Metal(...)`.
+Validate it with a sanity check: the relevant passage must score far above the
+irrelevant one. The query below is "dividends", and the passages say "The
+company approved the payment of dividends" and "The weather was nice
+yesterday":
 
 ```bash
 curl -s http://localhost:8081/health
@@ -155,22 +170,28 @@ curl -s -X POST http://localhost:8081/rerank -H 'Content-Type: application/json'
 # [{"index":0,"score":0.43},{"index":1,"score":0.0000163}]  ✅
 ```
 
-## Passo 5 — Subir a aplicação
+## Step 5 — Start the application
 
 ```bash
-make run       # compila a interface, os módulos Java e sobe o composition root
+make run       # builds the interface and the Java modules, then starts the composition root
 ```
 
-O alvo depende de `make web`, que roda `npm install` e `npm run build` em
-`web/` e instala o bundle em `app/src/main/resources/static/` — é de lá que o
-Spring serve a interface React na raiz. Em seguida vêm
-`mvn -DskipTests -pl app -am install` (build dos seis módulos Java) e
-`mvn -pl app spring-boot:run`. No boot, o Flyway aplica as migrations
-— `V1__schema.sql` cria as seis tabelas de domínio (`empresa`, `documento`,
-`chunk`, `sinal`, `serie_preco`, `avaliacao_usuario`) mais a
-`flyway_schema_history`; `V2__mapa_ticker_b3.sql` cria o mapa CNPJ → código
-B3 (ver *Interface do estudo*); e `V3__corrige_ticker_copel.sql` corrige um
-erro da semente. Aguarde a aplicação responder:
+The target depends on `make web`, which runs `npm install` and `npm run build`
+in `web/` and installs the bundle in `app/src/main/resources/static/`, from
+where Spring serves the React interface at the root. Then come
+`mvn -DskipTests -pl app -am install` (build of the Java modules) and
+`mvn -pl app spring-boot:run`. On boot, Flyway applies the migrations:
+
+- `V1__schema.sql` creates the six domain tables, `empresa` (company),
+  `documento` (document), `chunk`, `sinal` (signal), `serie_preco` (price
+  series) and `avaliacao_usuario` (user evaluation), plus
+  `flyway_schema_history`;
+- `V2__mapa_ticker_b3.sql` creates the map from CNPJ (the Brazilian company
+  registration number) to the ticker on B3, the Brazilian stock exchange (see
+  *Study interface*);
+- `V3__corrige_ticker_copel.sql` fixes an error in the seed.
+
+Wait for the application to respond:
 
 ```bash
 curl -s --retry 30 --retry-delay 2 --retry-connrefused \
@@ -178,9 +199,9 @@ curl -s --retry 30 --retry-delay 2 --retry-connrefused \
 # {"status":"UP"}
 ```
 
-## Passo 6 — Validar a stack de ponta a ponta
+## Step 6 — Validate the stack end to end
 
-Todos devem retornar **200**:
+All of them should return **200**:
 
 ```bash
 B=http://localhost:8080
@@ -191,15 +212,15 @@ for u in "/" "/api/retrieval/search?q=dividendos&topK=5" "/api/evaluation/signal
 done
 ```
 
-Confirme também que o Prometheus está coletando a aplicação (target
-`cvm-signals` com health `up`):
+Also confirm that Prometheus is scraping the application (target `cvm-signals`
+with health `up`):
 
 ```bash
 curl -s 'http://localhost:9090/api/v1/targets?state=active' | python3 -c \
   "import sys,json;[print(t['labels'].get('job'),t['health']) for t in json.load(sys.stdin)['data']['activeTargets']]"
 ```
 
-E inspecione o estado do banco:
+And inspect the state of the database:
 
 ```bash
 docker exec cvm-postgres psql -U cvm -d cvmsignals -tAc \
@@ -209,144 +230,149 @@ docker exec cvm-postgres psql -U cvm -d cvmsignals -tAc \
        ||' avaliacao='||(select count(*) from avaliacao_usuario)"
 ```
 
-## Passo 7 — Popular o banco (primeira execução)
+## Step 7 — Populate the database (first run)
 
-Em um banco vazio a UI não mostra nada. Rode o pipeline uma vez:
+On an empty database the UI shows nothing, so run the pipeline once.
 
-O CSV da CVM vem agrupado por companhia: uma descoberta sem filtro esgota o
-limite nas primeiras empresas da lista. Para o painel ter **várias ações**,
-restrinja aos CNPJs do catálogo B3 e limite a um documento por empresa.
+The CVM's CSV comes grouped by company, so an unfiltered discovery exhausts
+the limit on the first companies in the list. For the panel to have **several
+stocks**, restrict the discovery to the CNPJs in the B3 catalog and limit it to
+one document per company.
 
-O caminho curto é `make coletar`, que faz os três passos de uma vez —
-descoberta ampla, recuperação dos downloads recusados e cotações:
+The short path is `make coletar` ("collect"), which does three steps at
+once: broad discovery, recovery of the downloads refused by ENET (the CVM's
+filing system) and quotes:
 
 ```bash
-make coletar          # leva alguns minutos: o ENET só entrega em ritmo lento
+make coletar          # takes a few minutes: ENET only delivers at a slow pace
 ```
 
-Passo a passo, se preferir controlar cada etapa:
+Step by step, if you prefer to control each stage:
 
 ```bash
-# 1. descobre uma amostra ampla — um Fato Relevante por companhia mapeada na B3
+# 1. discover a broad sample: one Fato Relevante per company mapped on B3
 CNPJS=$(curl -s localhost:8080/api/panel/tickers \
   | python3 -c "import sys,json;print('&'.join('cnpj='+x['cnpj'] for x in json.load(sys.stdin)))")
 curl -X POST "localhost:8080/api/ingestion/discover?type=FATO_RELEVANTE&year=2026&limit=40&maxPorEmpresa=1&$CNPJS"
 
-# 1b. o ENET recusa rajadas e marca documentos como FAILED; repita devagar
+# 1b. ENET refuses bursts and documents get marked as FAILED; retry slowly
 curl -X POST "localhost:8080/api/ingestion/reparse-failed?limit=40"
 
-# 2. confirme que os chunks foram indexados
+# 2. confirm that the chunks were indexed
 curl -s "localhost:8080/api/retrieval/search?q=dividendos&topK=3"
 
-# 3. extraia os sinais de um documento nos três braços (Claude, GPT-4o, Gemma)
+# 3. extract the signals of one document in the three arms (Claude, GPT-4o, Gemma)
 curl -X POST "localhost:8080/api/signals/extract/{documentId}"
 
-# 4. cotações das empresas com ticker mapeado (3mo é o teto do plano free do brapi)
+# 4. quotes for companies with a mapped ticker (3mo is the cap on brapi's free plan)
 curl -X POST "localhost:8080/api/market-data/sync/BBAS3?range=3mo"
 ```
 
-`EXTRACTION_AUTO=false` no `.env` significa que **indexar não dispara
-extração** — o comando 3 acima é manual. Para automatizar, mude para `true`
-e reinicie a aplicação.
+`EXTRACTION_AUTO=false` in `.env` means that **indexing does not trigger
+extraction**: command 3 above is manual. To automate it, change it to `true`
+and restart the application.
 
-## Derrubando tudo
+## Shutting everything down
 
 ```bash
-docker compose down          # infra (adicione -v para apagar os volumes)
-# Ctrl+C nos terminais do 'make run' e do 'make tei-native'
+docker compose down          # infrastructure (add -v to delete the volumes)
+# Ctrl+C in the terminals running 'make run' and 'make tei-native'
 ```
 
 ---
 
-# Interface do estudo (React)
+# Study interface (React)
 
-A interface que os participantes usaram vive em `web/` — Vite + React +
-TypeScript, sem framework de UI — e é descrita na Seção 5.3 da monografia.
+The interface the participants used lives in `web/` (Vite + React +
+TypeScript, no UI framework) and is described in Section 5.3 of the thesis.
 
-## O que ela mostra
+## What it shows
 
-Uma linha por companhia com **código B3, razão social, CNPJ, cotação e
-variação do dia**, e — ao abrir o card — a leitura dos **três modelos lado a
-lado sobre o mesmo documento**: sentimento, risco, eventos corporativos, a
-confiança declarada por cada modelo e os trechos do documento que sustentam
-cada classificação.
+One row per company with its **B3 ticker, corporate name, CNPJ, quote and
+daily change** and, when the card is opened, the reading of the **three models
+side by side on the same document**: sentiment, risk, corporate events, the
+confidence each model declares and the document excerpts that support each
+classification.
 
-Em *Ver trechos citados do documento* a cadeia de evidência fica completa:
-uma linha de **Fonte** identifica o documento (tipo, data de referência,
-protocolo de entrega) e leva ao arquivo original publicado na CVM, e cada
-trecho vem rotulado com o sinal que ele sustenta — Sentimento, Risco ou o
-evento específico. Assim o participante consegue sair da conclusão do modelo
-e chegar ao texto que a originou, que é o que permite julgar se a
-classificação faz sentido.
+Under *Ver trechos citados do documento* ("See excerpts cited from the
+document") the chain of evidence is complete: a **Fonte** ("Source") line
+identifies the document (type, reference date, filing protocol) and links to
+the original file published by the CVM, and each excerpt is labeled with the
+signal it supports: *Sentimento* (sentiment), *Risco* (risk) or the specific
+event. Participants can go from the model's conclusion to the text it came
+from, which is what lets them judge whether the classification makes sense.
 
-**Não há coluna de recomendação, e isso é deliberado.** O pipeline não produz
-esse juízo: os prompts pedem classificação de sentimento
-(`POSITIVO`/`NEGATIVO`/`NEUTRO`), de risco (`ALTO`/`MEDIO`/`BAIXO`) e a lista
-de eventos corporativos — nada mais. Some-se a isso a delimitação do tema
-(Seção 1.3), que exclui "a recomendação de estratégias de investimento aos
-participantes", e a Seção 5.4, segundo a qual "nenhuma recomendação de
-investimento foi feita aos participantes". A interface exibe o **veredito de
-cada modelo** e carrega o aviso no topo de cada tela.
+**There is no recommendation column, and that is deliberate.** The pipeline
+does not produce that judgment: the prompts ask for a classification of
+sentiment (`POSITIVO`/`NEGATIVO`/`NEUTRO`, or positive/negative/neutral), one
+of risk (`ALTO`/`MEDIO`/`BAIXO`, or high/medium/low) and the list of corporate
+events, nothing more. In addition, the scope set in Section 1.3 excludes
+recommending investment strategies to the participants, and Section 5.4 states
+that no investment recommendation was made to them. The interface shows the
+**verdict of each model** and carries the disclaimer at the top of every
+screen.
 
-## Apresentação guiada no primeiro acesso
+## Guided tour on the first visit
 
-Quem abre o site pela primeira vez recebe um tour de nove passos com balões
-ancorados nos elementos reais da tela: a busca, a identidade da empresa, a
-cotação, os pontos de consenso dos três modelos, o comparativo completo, os
-trechos citados, o questionário e o aviso de que nada ali é recomendação. O
-passo do comparativo abre o primeiro card sozinho, para o participante ver o
-que está sendo explicado.
+Anyone opening the site for the first time gets a nine-step tour with callouts
+anchored to the actual elements on the screen: the search, the company's
+identity, the quote, the dots that show whether the three models agree, the
+full comparison, the cited excerpts, the questionnaire and the notice that
+nothing there is a recommendation. The comparison step opens the first card on
+its own, so that the participant sees what is being explained.
 
-O tour aparece **uma única vez por navegador** — a marca fica em
-`localStorage`, na chave `cvm-signals:tour:v1`. Depois disso ele só reabre
-pelo botão **Como usar**, no topo. Mudou o roteiro de forma relevante? Suba a
-versão da chave em `web/src/lib/tour.ts` e todo mundo vê o tour novo.
+The tour appears **only once per browser**; the marker is kept in
+`localStorage`, under the key `cvm-signals:tour:v1`. After that it only
+reopens through the **Como usar** ("How to use") button at the top. If you
+change the script in a meaningful way, bump the key's version in
+`web/src/lib/tour.ts` and everyone will see the new tour.
 
-Os passos que falam de empresa são omitidos automaticamente quando o painel
-ainda está vazio, então a apresentação nunca aponta para o nada.
+The steps that talk about a company are skipped automatically while the panel
+is still empty, so the tour never points at nothing.
 
-A aba **Questionário** embute o formulário do Google que aplica o
-instrumento TAM do Quadro 5. As respostas vão direto para a planilha do
-formulário, o que resolve a coleta no site publicado com dados congelados —
-ali não há backend para receber um POST.
+The **Questionário** ("Questionnaire") tab embeds the Google Form that
+administers the TAM instrument of Quadro 5. Responses go straight to the
+form's spreadsheet, which solves data collection on the published site with
+frozen data, where there is no backend to receive a POST.
 
-Trocar de formulário é trocar uma constante: `FORM_ID`, no topo de
-`web/src/components/GoogleForm.tsx`. O embed que o Google gera vem com
-`width=640` fixo, que estoura em telas estreitas e sobra nas largas; o CSS da
-interface o converte para largura fluida, acompanhando o painel. Há também um
-link para abrir o formulário em nova aba, caso o navegador do participante
-bloqueie iframes de terceiros.
+Switching forms means changing one constant: `FORM_ID`, at the top of
+`web/src/components/GoogleForm.tsx`. The embed code Google generates comes
+with a fixed `width=640`, which overflows on narrow screens and leaves empty
+space on wide ones; the interface's CSS converts it to a fluid width that
+follows the panel. There is also a link to open the form in a new tab, in case
+the participant's browser blocks third-party iframes.
 
-> **O que isso significa para o backend.** `POST /api/evaluation`, a tabela
-> `avaliacao_usuario` e `GET /api/evaluation/report` continuam existindo, mas
-> a interface não os alimenta mais — a consolidação das respostas passa a ser
-> feita sobre a planilha do Google. O questionário embutido original está
-> preservado em `web/legacy/Questionnaire.tsx` para quem quiser voltar a
-> coletar dentro da aplicação.
+> **What this means for the backend.** `POST /api/evaluation`, the
+> `avaliacao_usuario` table and `GET /api/evaluation/report` still exist, but
+> the interface no longer feeds them; responses are now consolidated from the
+> Google spreadsheet. The original embedded questionnaire is preserved in
+> `web/legacy/Questionnaire.tsx` for anyone who wants to go back to collecting
+> responses inside the application.
 
-## Ticker e cotação: como o vínculo foi feito
+## Ticker and quote: how they were linked
 
-Os datasets da CVM não trazem o código de negociação — `DiscoverDocumentsService`
-grava `empresa.ticker` como `NULL` —, e `serie_preco` é indexada por ticker.
-Sem uma ponte, não há como pôr o preço ao lado do sinal.
+The CVM datasets do not include the ticker (`DiscoverDocumentsService` writes
+`empresa.ticker` as `NULL`), and `serie_preco` is indexed by ticker. Without a
+bridge, there is no way to put the price next to the signal.
 
-A migration `V2__mapa_ticker_b3.sql` cria a tabela `mapa_ticker` com uma
-**semente curada** de 41 companhias líquidas da B3 (`origem = 'SEED'`) e
-preenche `empresa.ticker` onde o CNPJ bate.
+The `V2__mapa_ticker_b3.sql` migration creates the `mapa_ticker` table with a
+**curated seed** of 41 liquid B3 companies (`origem = 'SEED'`) and fills in
+`empresa.ticker` where the CNPJ matches.
 
-> **Confira a semente antes de rodar o estudo.** Um ticker errado associa a
-> cotação de outra companhia aos sinais exibidos. Cada linha guarda o
-> `nome_referencia` usado ao montá-la, justamente para permitir a conferência
-> contra o nome que veio da CVM.
+> **Check the seed before running the study.** A wrong ticker attaches another
+> company's quote to the signals on display. Each row keeps the
+> `nome_referencia` (reference name) used to build it, precisely so that it
+> can be checked against the name that came from the CVM.
 >
-> Os 41 códigos foram validados um a um contra a API de cotações: 38
-> respondem com preço. `CPLE6` era erro de mapeamento — a Copel migrou ao
-> Novo Mercado e as preferenciais viraram ordinárias —, corrigido para
-> `CPLE3` na migration V3. `AZUL4` e `GOLL4` seguem registradas na CVM e
-> publicam documentos, mas os papéis não têm cotação disponível; o painel
-> mostra os sinais dessas companhias sem preço.
+> The 41 tickers were validated one by one against the quotes API: 38 return a
+> price. `CPLE6` was a mapping error, corrected to `CPLE3` in migration V3:
+> Copel moved to *Novo Mercado*, the B3 listing segment restricted to common
+> shares, and its preferred shares were converted. `AZUL4` and `GOLL4` are
+> still registered with the CVM and publish documents, but the shares have no
+> quote available; the panel shows the signals of those companies without a
+> price.
 
-Para corrigir uma associação:
+To correct a mapping:
 
 ```bash
 curl -X PUT localhost:8080/api/panel/empresas/00000000000191/ticker \
@@ -354,105 +380,106 @@ curl -X PUT localhost:8080/api/panel/empresas/00000000000191/ticker \
   -d '{"ticker":"BBAS3","referenceName":"BANCO DO BRASIL S.A."}'
 ```
 
-Isso grava `origem = 'MANUAL'` e propaga para `empresa`. Depois, sincronize a
-série com `POST /api/market-data/sync/{ticker}`.
+This writes `origem = 'MANUAL'` and propagates to `empresa`. Then sync the
+series with `POST /api/market-data/sync/{ticker}`.
 
-## Desenvolvendo a interface
-
-```bash
-make run                  # aplicação + interface compilada, em localhost:8080
-make web-dev              # hot reload em localhost:5173 (proxy /api → 8080)
-```
-
-`make web-dev` exige a aplicação no ar em outro terminal: o Vite encaminha
-`/api` para `localhost:8080`, o que evita CORS sem afrouxar a configuração do
-Spring.
-
-## Publicando para os participantes
-
-O site publicado roda com **dados congelados**: nem Postgres, nem chaves de
-API, nem custo de inferência por acesso.
+## Developing the interface
 
 ```bash
-# 1. com a aplicação no ar e os sinais já extraídos:
-make web-snapshot         # congela /api/panel em web/public/data/panel.json
-
-# 2. gera o build que lê o snapshot em vez da API:
-make web-publish          # resultado em web/dist
+make run                  # application + compiled interface, at localhost:8080
+make web-dev              # hot reload at localhost:5173 (proxies /api → 8080)
 ```
 
-Na Vercel, o projeto já está vinculado (`web/.vercel`), então publicar é:
+`make web-dev` requires the application to be running in another terminal:
+Vite forwards `/api` to `localhost:8080`, which avoids CORS without loosening
+the Spring configuration.
+
+## Publishing for the participants
+
+The published site runs on **frozen data**: no Postgres, no API keys and no
+inference cost per visit.
+
+```bash
+# 1. with the application running and the signals already extracted:
+make web-snapshot         # freezes /api/panel in web/public/data/panel.json
+
+# 2. generate the build that reads the snapshot instead of the API:
+make web-publish          # output in web/dist
+```
+
+On Vercel, the project is already linked (`web/.vercel`), so publishing is:
 
 ```bash
 cd web && vercel deploy --prod
 ```
 
-**No ar em https://pipeline-sinais-financeiros.vercel.app** — é este o link
-que vai para os participantes. O `web/vercel.json` fixa `VITE_SNAPSHOT=1`, o
-comando de build, a saída e os cabeçalhos de cache (bundles com hash
-imutáveis, `index.html` e o snapshot sempre revalidados).
+**Live at https://pipeline-sinais-financeiros.vercel.app**, which is the link
+given to the participants. `web/vercel.json` sets `VITE_SNAPSHOT=1`, the build
+command, the output directory and the cache headers (hashed bundles are
+immutable, `index.html` and the snapshot are always revalidated).
 
-No estudo, o site serviu um único snapshot, gerado em 10/09/2026 e mantido
-sem alteração durante toda a coleta (Seção 5.2). Esse arquivo está publicado
-no conjunto de dados do Hugging Face. Para atualizar os sinais, repita o
-ciclo:
+In the study, the site served a single snapshot, generated on September 10,
+2026 and kept unchanged throughout data collection (Section 5.2). That file is
+published in the Hugging Face dataset. To update the signals, repeat the
+cycle:
 
 ```bash
-make web-snapshot     # com a aplicação no ar, congela o painel atual
-make web-publish      # rebuild com os dados novos
+make web-snapshot     # with the application running, freezes the current panel
+make web-publish      # rebuild with the new data
 cd web && vercel deploy --prod
 ```
 
-> A URL de preview (`vercel deploy` sem `--prod`) fica atrás da proteção SSO
-> da Vercel e pede login — serve para você conferir, não para divulgar. Quem
-> vai para os participantes é a URL de produção acima, que é pública.
+> The preview URL (`vercel deploy` without `--prod`) sits behind Vercel's SSO
+> protection and asks for a login; it is there for you to check, not to share.
+> The one that goes to the participants is the production URL above, which is
+> public.
 
-> **Coleta de respostas no site publicado.** Resolvida pelo Google Forms: o
-> questionário é servido pelo Google, então as respostas chegam à planilha
-> independentemente de a aplicação estar no ar. O build congelado precisa
-> cuidar apenas dos sinais.
+> **Collecting responses on the published site.** Handled by Google Forms: the
+> questionnaire is served by Google, so responses reach the spreadsheet
+> whether or not the application is running. The frozen build only has to take
+> care of the signals.
 
 ---
 
-# Links disponíveis
+# Available links
 
-## Aplicação — `http://localhost:8080`
+## Application — `http://localhost:8080`
 
-### Navegáveis (GET)
+### Browsable (GET)
 
-| Link | O que é |
+| Link | What it is |
 |---|---|
-| http://localhost:8080/ | **Interface React do estudo** — empresas, cotação, veredito dos 3 modelos e questionário do Quadro 5 |
-| http://localhost:8080/api/retrieval/search?q=dividendos&topK=5 | Busca híbrida (pgvector + FTS `portuguese`), fusão RRF e rerank |
-| http://localhost:8080/api/panel | **Read model da interface** — empresas, cotações, leitura dos 3 modelos e afirmações do Quadro 5, num payload só |
-| http://localhost:8080/api/panel/tickers | Catálogo CNPJ → código B3, com marca de quem já foi ingerido |
-| http://localhost:8080/api/evaluation/signals | Todos os sinais persistidos, em JSON (lista plana) |
-| http://localhost:8080/api/evaluation/report | Consolidação descritiva das respostas TAM |
-| http://localhost:8080/api/evaluation/ragas-dataset | Dataset JSONL (`question`/`answer`/`contexts`) para o RAGAS (trabalho futuro, não executado no estudo) |
-| `http://localhost:8080/api/signals/document/{documentId}` | Sinais de um documento, um por modelo e tipo |
-| `http://localhost:8080/api/market-data/series/{ticker}` | Série histórica de preços (ex.: `.../series/PETR4`) |
-| http://localhost:8080/actuator/health | Saúde da aplicação |
-| http://localhost:8080/actuator/info | Metadados do build |
-| http://localhost:8080/actuator/metrics | Índice de métricas Micrometer |
-| http://localhost:8080/actuator/prometheus | Métricas no formato Prometheus (raspado pelo Prometheus) |
+| http://localhost:8080/ | **React study interface**: companies, quotes, the verdicts of the 3 models and the Quadro 5 questionnaire |
+| http://localhost:8080/api/retrieval/search?q=dividendos&topK=5 | Hybrid search (pgvector + `portuguese` FTS), RRF fusion and rerank |
+| http://localhost:8080/api/panel | **Interface read model**: companies, quotes, the readings of the 3 models and the Quadro 5 statements, in a single payload |
+| http://localhost:8080/api/panel/tickers | CNPJ → B3 ticker catalog, flagging the companies already ingested |
+| http://localhost:8080/api/evaluation/signals | All persisted signals, as JSON (flat list) |
+| http://localhost:8080/api/evaluation/report | Descriptive summary of the TAM responses |
+| http://localhost:8080/api/evaluation/ragas-dataset | JSONL dataset (`question`/`answer`/`contexts`) for RAGAS (future work, not run in the study) |
+| `http://localhost:8080/api/signals/document/{documentId}` | Signals of a document, one per model and type |
+| `http://localhost:8080/api/market-data/series/{ticker}` | Historical price series (e.g. `.../series/PETR4`) |
+| http://localhost:8080/actuator/health | Application health |
+| http://localhost:8080/actuator/info | Build metadata |
+| http://localhost:8080/actuator/metrics | Index of Micrometer metrics |
+| http://localhost:8080/actuator/prometheus | Metrics in Prometheus format (scraped by Prometheus) |
 
-Parâmetros de `/api/retrieval/search`: `q` (obrigatório), `topK` (default 5),
-`cnpj` e `tipo` (filtros opcionais).
+Parameters of `/api/retrieval/search`: `q` (required), `topK` (default 5),
+`cnpj` and `tipo` (optional filters; `tipo` is the document type).
 
-### Ações (POST — via `curl`, não navegáveis)
+### Actions (POST, via `curl`, not browsable)
 
-| Endpoint | Parâmetros |
+| Endpoint | Parameters |
 |---|---|
-| `POST /api/ingestion/discover` | `type=DFP\|ITR\|FATO_RELEVANTE`, `year`, `limit` (default 50), `cnpj` (repetível) e `maxPorEmpresa` |
-| `POST /api/ingestion/reparse-failed` | `limit` — nova tentativa de download/parse dos documentos marcados FAILED |
-| `POST /api/indexing/reindex/{documentId}` | reindexa um documento |
-| `POST /api/indexing/reindex-pending` | reindexa tudo que ficou pendente |
-| `POST /api/signals/extract/{documentId}` | RAG restrito ao documento → 3 LLMs |
-| `POST /api/market-data/sync/{ticker}` | `range` (default `1y`; no plano free do brapi use `1d`, `5d`, `1mo` ou `3mo`) — cotações brapi.dev |
-| `POST /api/evaluation` | corpo JSON: `participantCode`, `week`, `answers` (mapa `1..10` → `1..5`), `comments` — não é mais usado pela interface, ver *Interface do estudo* |
-| `PUT /api/panel/empresas/{cnpj}/ticker` | corpo JSON: `ticker`, `referenceName` — corrige o mapa CNPJ → B3 |
+| `POST /api/ingestion/discover` | `type=DFP\|ITR\|FATO_RELEVANTE`, `year`, `limit` (default 50), `cnpj` (repeatable) and `maxPorEmpresa` (maximum documents per company) |
+| `POST /api/ingestion/reparse-failed` | `limit`; retries the download/parse of the documents marked FAILED |
+| `POST /api/indexing/reindex/{documentId}` | reindexes one document |
+| `POST /api/indexing/reindex-pending` | reindexes everything left pending |
+| `POST /api/signals/extract/{documentId}` | RAG restricted to the document → 3 LLMs |
+| `POST /api/market-data/sync/{ticker}` | `range` (default `1y`; on brapi's free plan use `1d`, `5d`, `1mo` or `3mo`); quotes from brapi.dev |
+| `POST /api/evaluation` | JSON body: `participantCode`, `week`, `answers` (map `1..10` → `1..5`), `comments`; no longer used by the interface, see *Study interface* |
+| `PUT /api/panel/empresas/{cnpj}/ticker` | JSON body: `ticker`, `referenceName`; corrects the CNPJ → B3 map |
 
-Exemplo do envio de uma resposta TAM:
+Example of submitting a TAM response:
 
 ```bash
 curl -X POST localhost:8080/api/evaluation -H 'Content-Type: application/json' -d '{
@@ -463,152 +490,153 @@ curl -X POST localhost:8080/api/evaluation -H 'Content-Type: application/json' -
 }'
 ```
 
-## Infraestrutura
+## Infrastructure
 
-| Link | Serviço | Credenciais |
+| Link | Service | Credentials |
 |---|---|---|
 | http://localhost:3000 | **Grafana** | `admin` / `admin` |
-| http://localhost:9090 | **Prometheus** — target `cvm-signals` | — |
+| http://localhost:9090 | **Prometheus**, target `cvm-signals` | — |
 | http://localhost:8081/health | **TEI reranker** BGE-reranker-v2-m3 (`POST /rerank`) | — |
-| http://localhost:5173 | **Vite dev server** da interface (`make web-dev`) | — |
-| http://localhost:11434 | **Ollama** — `bge-m3` + Gemma | — |
+| http://localhost:5173 | **Vite dev server** of the interface (`make web-dev`) | — |
+| http://localhost:11434 | **Ollama**, `bge-m3` + Gemma | — |
 | `localhost:5432` | **Postgres + pgvector**, db `cvmsignals` | `cvm` / `cvm` |
-| `localhost:9092` | **Kafka** (listener externo) | — |
+| `localhost:9092` | **Kafka** (external listener) | — |
 
-O Grafana vem apenas com o **datasource** do Prometheus provisionado
-(`ops/grafana/provisioning/datasources/datasource.yml`) — não há dashboard
-pronto. Use *Explore* e consulte as métricas com o label
+Grafana comes with only the Prometheus **datasource** provisioned
+(`ops/grafana/provisioning/datasources/datasource.yml`); there is no
+ready-made dashboard. Use *Explore* and query the metrics with the label
 `application="cvm-signals"`.
 
 ---
 
-## Fluxo do pipeline
+## Pipeline flow
 
 ```
 POST /api/ingestion/discover?type=FATO_RELEVANTE&year=2026&limit=20
    └─ cvm.docs.discovered → download + Tika → cvm.docs.parsed
         └─ chunking + BGE-M3 → pgvector → cvm.chunks.embedded
-             └─ (extraction.auto=true) ou POST /api/signals/extract/{documentId}
-                  └─ RAG restrito ao documento → 3 LLMs → sinal → cvm.signals.extracted
+             └─ (extraction.auto=true) or POST /api/signals/extract/{documentId}
+                  └─ RAG restricted to the document → 3 LLMs → sinal → cvm.signals.extracted
 ```
 
-## Avaliação
+## Evaluation
 
-A avaliação do trabalho é de usabilidade (Seção 5.4). Os participantes
-acessaram o site publicado, leram os sinais e responderam uma única vez, de
-forma anônima, às 10 afirmações Likert do Quadro 5, em um formulário do
-Google Forms embutido na aba Questionário. Foram 10 respostas, enviadas entre
-20/10 e 03/11/2026.
+The thesis evaluates usability (Section 5.4). The participants visited the
+published site, read the signals and responded a single time, anonymously, to
+the 10 Likert statements of Quadro 5, in a Google Form embedded in the
+*Questionário* tab. There were 10 responses, submitted between October 20 and
+November 3, 2026.
 
-A Seção 6.1 compara os sinais dos três modelos sobre o snapshot exibido
-(distribuição dos rótulos e concordância). Os rótulos foram gerados pelos
-modelos, sem anotação por especialistas, então essa comparação mede
-consistência, não acurácia.
+Section 6.1 compares the signals of the three models on the snapshot that was
+shown (label distribution and agreement). The labels were generated by the
+models, with no expert annotation, so this comparison measures consistency,
+not accuracy.
 
-O snapshot, as respostas anonimizadas e o código que gera as tabelas e os
-gráficos estão no [conjunto de dados do Hugging Face](https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm).
+The snapshot, the anonymized responses and the code that generates the tables
+and charts are in the [Hugging Face dataset](https://huggingface.co/datasets/IgorCast/sinais-fatos-relevantes-cvm).
 
-### RAGAS (trabalho futuro)
+### RAGAS (future work)
 
-A rotina de métricas RAGAS está pronta, mas não foi executada no estudo. A
-monografia a deixa como trabalho futuro (Capítulo 8), junto com a anotação de
-uma amostra por especialistas:
+The RAGAS metrics routine is ready but was not run in the study. The thesis
+leaves it as future work (Chapter 8), together with the annotation of a sample
+by experts:
 
 ```bash
-make ragas          # exporta dataset dos sinais persistidos e roda o container RAGAS
+make ragas          # exports a dataset of the persisted signals and runs the RAGAS container
 ```
-`context_recall` exige `ground_truth` (anotação manual) em cada linha do
-JSONL; sem ele, o script calcula as demais métricas e avisa.
+`context_recall` requires `ground_truth` (manual annotation) on each line of
+the JSONL; without it, the script computes the other metrics and says so.
 
-## Testes
+## Tests
 
 ```bash
 make test
 ```
-- Unitários de domínio e de casos de uso: `ChunkingPolicyTest`,
+- Unit tests of the domain and the use cases: `ChunkingPolicyTest`,
   `ReciprocalRankFusionTest`, `PriceSeriesTest`, `UserEvaluationTest`,
-  `ExtractSignalsServiceTest`, `DiscoverDocumentsServiceTest` (filtro por
-  CNPJ, teto por empresa e idempotência da descoberta) e
-  `RetryFailedDocumentsServiceTest` (uma URL que segue recusando não aborta o
-  lote) — todos com fakes em memória, sem mocks de infraestrutura.
-- Integração real (Testcontainers, sem mocks): `PgVectorHybridSearchIntegrationTest`
-  valida migration, HNSW, FTS 'portuguese', filtros e fusão RRF contra
-  `pgvector/pgvector:pg16`.
-- `ArchitectureTest` (ArchUnit): quebra o build se domínio/aplicação
-  importarem framework.
+  `ExtractSignalsServiceTest`, `DiscoverDocumentsServiceTest` (CNPJ filter,
+  per-company cap and idempotent discovery) and
+  `RetryFailedDocumentsServiceTest` (a URL that keeps refusing does not abort
+  the batch), all with in-memory fakes and no infrastructure mocks.
+- Real integration (Testcontainers, no mocks): `PgVectorHybridSearchIntegrationTest`
+  validates the migration, HNSW, the 'portuguese' FTS, filters and RRF fusion
+  against `pgvector/pgvector:pg16`.
+- `ArchitectureTest` (ArchUnit): breaks the build if the domain or application
+  layers import a framework.
 
-## Avisos honestos
+## Honest caveats
 
-- **A aplicação foi executada e validada de ponta a ponta** em macOS Apple
-  Silicon (24/08/2026): todos os GETs da tabela acima responderam 200 com
-  dado real, o reranker pontuou corretamente e os três braços gravaram
-  sinais para o mesmo documento. O que **não** foi executado nessa validação
-  foi a suíte de testes (`mvn clean verify`) — rode-a localmente antes do
-  primeiro uso em outra máquina e trate eventuais ajustes de API do
-  Spring AI 1.0.x como revisão de código normal.
-- DFP/ITR: a descoberta usa os CSVs de metadados da CVM cujo `LINK_DOC`
-  aponta para o pacote ENET (ZIP); o Tika extrai o texto recursivamente.
-  Fatos Relevantes usam o dataset IPE. Valide amostras antes de coletas
-  grandes — os layouts da CVM mudam entre anos.
-- **O ENET limita rajadas de download.** Sob muitas requisições seguidas ele
-  responde HTTP 200 com a página intermediária do ASP.NET em vez do arquivo;
-  o Tika extrai zero caractere e o documento vira FAILED. O downloader já
-  manda User-Agent de navegador e repete até 4 vezes, mas numa coleta de
-  algumas dezenas de documentos ainda sobra uma parcela para recuperar depois
-  com `reparse-failed`, em lotes pequenos e espaçados. Conte com isso ao
-  planejar a coleta: não é bug do pipeline, é o servidor da CVM se defendendo.
-- `gemma4:e4b` é o default do braço local; se a tag não existir no seu
-  registry Ollama, ajuste `OLLAMA_CHAT_MODEL` (ex.: `gemma3n:e4b`).
+- **The application was run and validated end to end** on macOS Apple Silicon
+  (August 24, 2026): every GET in the table above returned 200 with real data,
+  the reranker scored correctly and the three arms wrote signals for the same
+  document. What was **not** run in that validation was the test suite
+  (`mvn clean verify`): run it locally before the first use on another machine
+  and treat any adjustments to the Spring AI 1.0.x API as normal code review.
+- DFP/ITR: discovery uses the CVM's metadata CSVs, whose `LINK_DOC` points to
+  the ENET package (ZIP); Tika extracts the text recursively. *Fatos
+  Relevantes* use the IPE dataset (periodic and ad hoc filings). Validate
+  samples before large collections, since the CVM's layouts change from year
+  to year.
+- **ENET limits download bursts.** Under many requests in a row it responds
+  with HTTP 200 and the intermediate ASP.NET page instead of the file; Tika
+  extracts zero characters and the document becomes FAILED. The downloader
+  already sends a browser User-Agent and tries up to 4 times, but in a
+  collection of a few dozen documents there is still a portion left to recover
+  later with `reparse-failed`, in small, spaced-out batches. Plan for it: it
+  is not a pipeline bug, it is the CVM's server defending itself.
+- `gemma4:e4b` is the default of the local arm; if the tag does not exist in
+  your Ollama registry, change `OLLAMA_CHAT_MODEL` (e.g. `gemma3n:e4b`).
 
-## Solução de problemas
+## Troubleshooting
 
-**`no matching manifest for linux/arm64/v8` ao subir o TEI.** A imagem do
-reranker tem manifestos separados por arquitetura. Em Apple Silicon use
-`cpu-arm64-1.9` (default); em x86_64 defina no `.env`
+**`no matching manifest for linux/arm64/v8` when starting TEI.** The reranker
+image has separate manifests per architecture. On Apple Silicon use
+`cpu-arm64-1.9` (default); on x86_64 set in `.env`
 `TEI_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-1.9`.
-Quando um pull falha, o compose interrompe os demais — os outros serviços não
-estão quebrados; basta repetir `make infra`.
+When a pull fails, compose interrupts the others. The other services are not
+broken; just run `make infra` again.
 
-**Reranker lento no macOS.** O Docker não expõe a GPU no macOS. Para usar
-Metal: `brew install text-embeddings-inference`, depois `make tei-native` em
-um terminal separado (porta 8081, mesma API) e `make infra-no-tei` para o
-restante da infraestrutura (passos 3 e 4 acima).
+**Slow reranker on macOS.** Docker does not expose the GPU on macOS. To use
+Metal: `brew install text-embeddings-inference`, then `make tei-native` in a
+separate terminal (port 8081, same API) and `make infra-no-tei` for the rest
+of the infrastructure (steps 3 and 4 above).
 
-**`/api/retrieval/search` retorna erro 500.** Quase sempre é o reranker fora
-do ar — o `TeiRerankAdapter` não tem fallback. Cheque
-`curl -s localhost:8081/health` e o valor de `TEI_URL` no `.env`.
+**`/api/retrieval/search` returns error 500.** It is almost always the
+reranker being down, since `TeiRerankAdapter` has no fallback. Check
+`curl -s localhost:8081/health` and the value of `TEI_URL` in `.env`.
 
-**A UI em `/` abre vazia.** O banco não tem sinais ainda. Rode o passo 7
-(ingestão + extração); confirme com
+**The UI at `/` opens empty.** The database has no signals yet. Run step 7
+(ingestion + extraction); confirm with
 `curl -s localhost:8080/api/evaluation/signals`.
 
-**Porta 8080 já em uso.** Uma instância anterior ficou rodando. Descubra e
-finalize com `lsof -ti tcp:8080 | xargs kill`.
+**Port 8080 already in use.** A previous instance was left running. Find it
+and stop it with `lsof -ti tcp:8080 | xargs kill`.
 
-**A aplicação nem sobe: `Providers em extraction.providers sem credencial`.**
-As chaves de fronteira não chegaram ao processo — quase sempre porque a
-aplicação foi subida com `mvn spring-boot:run` direto, fora do `make`, que é
-quem exporta o `.env`. O `AiConfig` faz um *readiness check* no boot e falha
-de propósito: melhor não subir do que rodar o experimento com um braço
-silenciosamente ausente. Use `make run` (passo 1) ou exporte você mesmo:
+**The application does not even start: `Providers em extraction.providers sem credencial`**
+("providers in extraction.providers without credentials"). The frontier keys
+did not reach the process, almost always because the application was started
+with `mvn spring-boot:run` directly, outside `make`, which is what exports
+`.env`. `AiConfig` runs a *readiness check* on boot and fails on purpose:
+better not to start than to run the experiment with one arm silently missing.
+Use `make run` (step 1) or export it yourself:
 `set -a; source .env; set +a; mvn -pl app spring-boot:run`.
 
-**`POST /api/market-data/sync/...` responde 500 com `INVALID_RANGE`.** O plano
-gratuito do brapi.dev só libera os ranges `1d`, `5d`, `1mo` e `3mo` — o
-default `1y` do endpoint exige o plano pago. Passe `?range=3mo`.
+**`POST /api/market-data/sync/...` returns 500 with `INVALID_RANGE`.** The
+free plan of brapi.dev only allows the ranges `1d`, `5d`, `1mo` and `3mo`; the
+endpoint's `1y` default requires the paid plan. Pass `?range=3mo`.
 
-**O card da empresa mostra "Sem código B3 associado a este CNPJ".** O CNPJ não
-está em `mapa_ticker`. Acrescente com
-`PUT /api/panel/empresas/{cnpj}/ticker` e depois sincronize a série.
+**The company card shows "Sem código B3 associado a este CNPJ"** ("No B3
+ticker associated with this CNPJ"). The CNPJ is not in `mapa_ticker`. Add it
+with `PUT /api/panel/empresas/{cnpj}/ticker` and then sync the series.
 
-**A interface abre com o layout antigo (HTML puro).** O bundle React não foi
-instalado em `static/`. Rode `make web` e reinicie a aplicação — o
-`spring-boot:run` serve de `target/classes`, então o build precisa acontecer
-antes do boot. (O `ops/web/install.sh` já copia para os dois lugares e limpa
-o destino antes, para não acumular bundles antigos.)
+**The interface opens with the old layout (plain HTML).** The React bundle was
+not installed in `static/`. Run `make web` and restart the application:
+`spring-boot:run` serves from `target/classes`, so the build has to happen
+before boot. (`ops/web/install.sh` already copies to both places and clears
+the destination first, so that old bundles do not pile up.)
 
-**Mudei a interface e o navegador insiste na versão anterior.**
-`StaticResourcesConfig` marca `index.html` e `/data/` como `no-cache` e os
-bundles com hash como imutáveis, então isso não deve mais acontecer em
-navegador limpo. Se acontecer, é cache anterior a essa configuração: recarga
-forçada (⇧⌘R) resolve.
+**I changed the interface and the browser insists on the previous version.**
+`StaticResourcesConfig` marks `index.html` and `/data/` as `no-cache` and the
+hashed bundles as immutable, so this should no longer happen in a clean
+browser. If it does, the cache predates that configuration: a hard reload
+(⇧⌘R) fixes it.
